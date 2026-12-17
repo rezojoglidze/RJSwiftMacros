@@ -16,10 +16,6 @@ protocol BooleanDataProvider {
     func randomBool() -> Bool
 }
 
-protocol DateDataProvider {
-    func date() -> Date
-}
-
 protocol URLDataProvider {
     func url() -> URL
 }
@@ -82,27 +78,6 @@ struct MockDataProvider: StringDataProvider {
 extension MockDataProvider: BooleanDataProvider {
     func randomBool() -> Bool {
         Bool.random()
-    }
-}
-
-// MARK: Date Data Provider
-extension MockDataProvider: DateDataProvider {
-    func date() -> Date {
-        let years = 5
-        let daysInYears = 365.25 // Consider average year including leap years
-        let secondsInADay = 24.0 * 60.0 * 60.0
-        
-        // Current date as the start date
-        let startDate = Date()
-        
-        // Maximum number of seconds in the specified number of years
-        let maxSeconds = Int(daysInYears * Double(years) * secondsInADay)
-        
-        // Generate a random interval
-        let randomInterval = TimeInterval(Int.random(in: 0..<maxSeconds))
-        
-        // Generate the random date
-        return startDate.addingTimeInterval(randomInterval)
     }
 }
 

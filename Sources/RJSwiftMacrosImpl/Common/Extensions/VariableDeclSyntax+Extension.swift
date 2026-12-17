@@ -38,38 +38,22 @@ public extension VariableDeclSyntax {
         
     }
     
-    var isPublic: Bool {
-        modifiers.contains {
-            $0.name.tokenKind == .keyword(.public)
-        }
-    }
-    
-    var isPrivate: Bool {
-        modifiers.contains {
-            $0.name.tokenKind == .keyword(.private)
-        }
-    }
-    
     var isStatic: Bool {
         modifiers.contains {
             $0.name.tokenKind == .keyword(.static)
         }
     }
     
-    var attributeName: String? {
-        attributes.as(AttributeSyntax.self)?.attributeName
-            .as(IdentifierTypeSyntax.self)?.name.text
-    }
-    
     var variableType: TypeSyntax? {
         bindings.first?.typeAnnotation?.type
     }
     
-    var variableName: String? {
-        bindings.first?.pattern.as(IdentifierPatternSyntax.self)?.identifier.text
+    /// The declared type with a single `Optional` level removed (`Int?` -> `Int`). Other types are returned as is.
+    var nonOptionalVariableType: TypeSyntax? {
+        variableType?.as(OptionalTypeSyntax.self)?.wrappedType ?? variableType
     }
     
-    var variableValue: String? {
-        attributes.as(LabeledExprListSyntax.self)?.first?.expression.description
+    var variableName: String? {
+        bindings.first?.pattern.as(IdentifierPatternSyntax.self)?.identifier.text
     }
 }

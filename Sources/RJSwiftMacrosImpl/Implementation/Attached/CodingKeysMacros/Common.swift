@@ -5,7 +5,6 @@
 //  Created by Rezo Joglidze on 15.07.24.
 //
 
-import SwiftCompilerPlugin
 import SwiftSyntax
 import SwiftSyntaxMacros
 import SwiftDiagnostics

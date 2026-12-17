@@ -11,7 +11,7 @@ import SwiftSyntaxMacros
 // MARK: - Mock Builder Macro Enum
 extension MockBuilderMacro {
     // MARK: Methods
-    static func MockBuilderMacroForEnum(
+    static func expansionForEnum(
         enumDecl: EnumDeclSyntax,
         identifierToken: TokenSyntax, //enum name
         numberOfItems: Int?,
@@ -31,15 +31,11 @@ extension MockBuilderMacro {
             return []
         }
         
-        var mockArrayData: ArrayElementListSyntax? {
-            if let numberOfItems {
-                return generateMockArrayCases(
-                    cases: cases,
-                    numberOfItems: numberOfItems
-                )
-            } else {
-                return nil
-            }
+        let mockArrayData = numberOfItems.map {
+            generateMockArrayCases(
+                cases: cases,
+                numberOfItems: $0
+            )
         }
         
         let singleMockEnumCase = generateSingleMockEnumCase(cases: cases)
@@ -60,39 +56,7 @@ extension MockBuilderMacro {
             fatalError("Cases array must not be empty")
         }
         
-        let parameters = caseItem.parameters.map {
-            ParameterItem(
-                identifierName: $0.0?.text,
-                identifierType: $0.1,
-                initialValue: nil
-            )
-        }
-        
-        let caseExpression =
-        if caseItem.hasAssociatedValues {
-            ExprSyntax(
-                FunctionCallExprSyntax(
-                    calledExpression: MemberAccessExprSyntax(
-                        period: .periodToken(),
-                        name: .identifier(caseItem.name)
-                    ),
-                    leftParen: .leftParenToken(),
-                    arguments: getParameterListForMockElement(
-                        parameters: parameters
-                    ),
-                    rightParen: .rightParenToken()
-                )
-            )
-        } else {
-            ExprSyntax(
-                MemberAccessExprSyntax(
-                    period: .periodToken(),
-                    name: .identifier(caseItem.name)
-                )
-            )
-        }
-        
-        return caseExpression
+        return generateCaseExpression(for: caseItem)
     }
     
     private static func generateMockArrayCases(
@@ -107,42 +71,10 @@ extension MockBuilderMacro {
         )
         
         for caseItem in totalNumberOfCases {
-            let parameters = caseItem.parameters.map {
-                ParameterItem(
-                    identifierName: $0.0?.text,
-                    identifierType: $0.1,
-                    initialValue: nil
-                )
-            }
-            
-            let caseExpression =
-            if caseItem.hasAssociatedValues {
-                ExprSyntax(
-                    FunctionCallExprSyntax(
-                        calledExpression: MemberAccessExprSyntax(
-                            period: .periodToken(),
-                            name: .identifier(caseItem.name)
-                        ),
-                        leftParen: .leftParenToken(),
-                        arguments: getParameterListForMockElement(
-                            parameters: parameters
-                        ),
-                        rightParen: .rightParenToken()
-                    )
-                )
-            } else {
-                ExprSyntax(
-                    MemberAccessExprSyntax(
-                        period: .periodToken(),
-                        name: .identifier(caseItem.name)
-                    )
-                )
-            }
-            
             arrayElementListSyntax.append(
                 ArrayElementSyntax(
                     leadingTrivia: .newline,
-                    expression: caseExpression,
+                    expression: generateCaseExpression(for: caseItem),
                     trailingComma: .commaToken()
                 )
             )
@@ -151,18 +83,47 @@ extension MockBuilderMacro {
         return arrayElementListSyntax
     }
     
+    // `.name` for a plain case, `.name(label: value, ...)` for a case with associated values
+    private static func generateCaseExpression(
+        for caseItem: EnumCaseDeclSyntax
+    ) -> ExprSyntax {
+        guard caseItem.hasAssociatedValues else {
+            return ExprSyntax(
+                MemberAccessExprSyntax(
+                    period: .periodToken(),
+                    name: .identifier(caseItem.name)
+                )
+            )
+        }
+        
+        let parameters = caseItem.parameters.map {
+            ParameterItem(
+                identifierName: $0.0?.text,
+                identifierType: $0.1,
+                initialValue: nil
+            )
+        }
+        
+        return ExprSyntax(
+            FunctionCallExprSyntax(
+                calledExpression: MemberAccessExprSyntax(
+                    period: .periodToken(),
+                    name: .identifier(caseItem.name)
+                ),
+                leftParen: .leftParenToken(),
+                arguments: getParameterListForMockElement(
+                    parameters: parameters
+                ),
+                rightParen: .rightParenToken()
+            )
+        )
+    }
+    
+    // Cycles through the cases, in declaration order, until `numberOfItems` is reached
     private static func replicateCases(
         cases: [EnumCaseDeclSyntax],
         numberOfItems: Int
     ) -> [EnumCaseDeclSyntax] {
-        var totalNumberOfCases: [EnumCaseDeclSyntax] = []
-        
-        for i in 0..<numberOfItems {
-            totalNumberOfCases.append(
-                cases[i % cases.count]
-            )
-        }
-        
-        return totalNumberOfCases
+        (0..<numberOfItems).map { cases[$0 % cases.count] }
     }
 }

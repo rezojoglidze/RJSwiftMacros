@@ -17,16 +17,14 @@ extension MockBuilderMacro {
         from type: TypeSyntax,
         initialValue: ExprSyntax?
     ) -> ExprSyntax? {
-        if type.isArray,
-           let type = type.as(ArrayTypeSyntax.self) {
+        if let arrayType = type.as(ArrayTypeSyntax.self) {
             return getArrayExprSyntax(
-                arrayType: type,
+                arrayType: arrayType,
                 initialValue: initialValue
             )
-        } else if type.isDictionary,
-                  let type = type.as(DictionaryTypeSyntax.self) {
+        } else if let dictionaryType = type.as(DictionaryTypeSyntax.self) {
             return getDictionaryExprSyntax(
-                dictionaryType: type,
+                dictionaryType: dictionaryType,
                 initialValue: initialValue
             )
         } else if type.isSet {
@@ -153,14 +151,14 @@ extension MockBuilderMacro {
                 simpleIdentifierType: simpleIdentifierType,
                 initialValue: initialValue
             )
-        } else if let simpleIOptionaldentifierType = simpleTypeSyntax.as(OptionalTypeSyntax.self) {
+        } else if let simpleOptionalType = simpleTypeSyntax.as(OptionalTypeSyntax.self) {
             return getSimpleExprSyntaxForOptionalType(
-                simpleOptionalType: simpleIOptionaldentifierType,
+                simpleOptionalType: simpleOptionalType,
                 initialValue: initialValue
             )
-        } else if let simleFunctionType = simpleTypeSyntax.as(FunctionTypeSyntax.self) {
+        } else if let simpleFunctionType = simpleTypeSyntax.as(FunctionTypeSyntax.self) {
             return getSimpleExprSyntaxForClosure(
-                simpleType: simleFunctionType
+                simpleType: simpleFunctionType
             )
         } else if let tupleTypeSyntax = simpleTypeSyntax.as(TupleTypeSyntax.self) {
             return getSimpleExprSyntaxForTupleTypeSyntax(
@@ -176,23 +174,14 @@ extension MockBuilderMacro {
     private static func checkIfInitialValueIsNil(
         initialValue: ExprSyntax?
     ) -> Bool {
-        guard let initialValue else { return false }
+        // Matches `Optional<T>.none`
+        guard let memberAccess = initialValue?.as(MemberAccessExprSyntax.self) else { return false }
         
-        if initialValue
-            .as(MemberAccessExprSyntax.self)?.base?
+        return memberAccess.base?
             .as(GenericSpecializationExprSyntax.self)?.expression
             .as(DeclReferenceExprSyntax.self)?.baseName.text == "Optional" &&
-            
-            initialValue
-            .as(MemberAccessExprSyntax.self)?.period.tokenKind == .period &&
-            
-            initialValue
-            .as(MemberAccessExprSyntax.self)?.declName.baseName.text == "none" {
-            
-            return true
-        }
-        
-        return false
+        memberAccess.period.tokenKind == .period &&
+        memberAccess.declName.baseName.text == "none"
     }
     
     // MARK: Get Simple Expr Syntax For Tuple Type Syntax
@@ -293,12 +282,6 @@ extension MockBuilderMacro {
         supportedType: SupportedType,
         propertyIdentifierType: IdentifierTypeSyntax
     ) -> ExprSyntax? {
-        func addArgumentsExpSyntaxsToInitialization() {
-            argumentsExpSyntaxs?.forEach {
-                propertyInitializationExpSyntaxString += $0.description
-            }
-        }
-        
         let argumentsExpSyntaxs = propertyIdentifierType.genericArgumentClause?.arguments.compactMap {
             if let mockBuilderType = SupportedType(rawValue: $0.argument.as(IdentifierTypeSyntax.self)?.name.text ?? .empty) {
                 
@@ -323,7 +306,9 @@ extension MockBuilderMacro {
             if argumentsExpSyntaxs?.isEmpty == true {
                 propertyInitializationExpSyntaxString += "()" // For Void
             } else {
-                addArgumentsExpSyntaxsToInitialization()
+                argumentsExpSyntaxs?.forEach {
+                    propertyInitializationExpSyntaxString += $0.description
+                }
             }
             
             propertyInitializationExpSyntaxString += ")"
@@ -357,12 +342,12 @@ extension MockBuilderMacro {
     private static func getSimpleExprSyntaxForClosure(
         simpleType: FunctionTypeSyntax
     ) -> ExprSyntax? {
-        let closerParameters = simpleType.parameters.map { _ in "_" }.joined(separator: ", ")
+        let closureParameters = simpleType.parameters.map { _ in "_" }.joined(separator: ", ")
         var closureString: String {
-            if closerParameters.isEmpty {
+            if closureParameters.isEmpty {
                 return " {}"
             } else {
-                return " { \(closerParameters) in }"
+                return " { \(closureParameters) in }"
             }
         }
         

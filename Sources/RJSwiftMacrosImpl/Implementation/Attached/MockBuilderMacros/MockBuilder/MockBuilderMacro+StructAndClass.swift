@@ -6,29 +6,20 @@
 //
 
 import SwiftSyntax
-import SwiftSyntaxMacros
 
 // MARK: - Mock Builder Macro Struct And Class
 extension MockBuilderMacro {
     //MARK: Methods
-    static func MockBuilderMacroForClassActorOrSturct<T: DeclSyntaxProtocol>(
+    static func expansionForStructClassOrActor<T: DeclGroupSyntax>(
         decl: T,
         identifierToken: TokenSyntax, //Class, Actor or Struct name
-        numberOfItems: Int?,
-        context: MacroExpansionContext
+        numberOfItems: Int?
     ) -> [SwiftSyntax.DeclSyntax] {
-        let validParameters = getValidParameterList(
-            from: decl,
-            context: context
-        )
+        let validParameters = getValidParameterList(from: decl)
         
         let singleMockItemData = generateSingleMockItemData(parameters: validParameters)
-        var mockArrayData: ArrayElementListSyntax? {
-            if let numberOfItems {
-                return generateMockArrayData(parameters: validParameters, numberOfItems: numberOfItems)
-            } else {
-                return nil
-            }
+        let mockArrayData = numberOfItems.map {
+            generateMockArrayData(parameters: validParameters, numberOfItems: $0)
         }
         
         let mockCode = generateMockCodeSyntax(
@@ -41,34 +32,19 @@ extension MockBuilderMacro {
     }
     
     // MARK: Return the array of mock item each valid parameters
-    private static func getValidParameterList<T: DeclSyntaxProtocol>(
-        from decl: T,
-        context: MacroExpansionContext
+    private static func getValidParameterList<T: DeclGroupSyntax>(
+        from decl: T
     ) -> [ParameterItem] {
-        var storedPropertyMembers: [VariableDeclSyntax] = []
-        var initMembers: [InitializerDeclSyntax] = []
-        
-        
-        if let structDecl = decl as? StructDeclSyntax {
-            storedPropertyMembers = decl.getUninitializedStoredProperties(with: structDecl.memberBlock)
-            initMembers = decl.getInitMembers(with: structDecl.memberBlock)
-            
-        } else if let classDecl = decl as? ClassDeclSyntax {
-            storedPropertyMembers = decl.getUninitializedStoredProperties(with: classDecl.memberBlock)
-            initMembers = decl.getInitMembers(with: classDecl.memberBlock)
-            
-        } else if let actorDecl = decl as? ActorDeclSyntax {
-            storedPropertyMembers = decl.getUninitializedStoredProperties(with: actorDecl.memberBlock)
-            initMembers = decl.getInitMembers(with: actorDecl.memberBlock)
-        }
-        
-        // filtered properties which properties has `@MochBuilderProperty` Peer Macro
-        let filteredProperties = getAllPropertiesWithMochBuilderPropertyIdentifier(from: decl)
+        // filtered properties which properties has `@MockBuilderProperty` Peer Macro
+        let filteredProperties = getPropertiesWithMockBuilderPropertyAttribute(from: decl)
+        let initMembers = decl.initializers
         
         if initMembers.isEmpty {
             // No custom init around. We use the memberwise initializer's properties:
-            return configureProperties(storedPropertyMembers: storedPropertyMembers,
-                                       with: filteredProperties).compactMap({ $0 })
+            return configureProperties(
+                storedPropertyMembers: decl.uninitializedStoredProperties,
+                with: filteredProperties
+            )
         }
         
         let largestParameterList = initMembers.map {
@@ -80,31 +56,32 @@ extension MockBuilderMacro {
         return largestParameterList
     }
     
-    // Func returns filtered properties which properties has `@MochBuilderProperty` Peer Macro
-    private static func getAllPropertiesWithMochBuilderPropertyIdentifier<T: DeclSyntaxProtocol>(from decl: T) -> [MemberBlockItemSyntax] {
-        return {
-            guard let memberBlockItems = (decl as? StructDeclSyntax)?.memberBlock.members ?? (decl as? ClassDeclSyntax)?.memberBlock.members else {
-                return []
+    // Func returns filtered properties which properties has `@MockBuilderProperty` Peer Macro
+    private static func getPropertiesWithMockBuilderPropertyAttribute<T: DeclGroupSyntax>(from decl: T) -> [MemberBlockItemSyntax] {
+        // Only structs and classes are scanned. Actors are not.
+        guard decl is StructDeclSyntax || decl is ClassDeclSyntax else {
+            return []
+        }
+        
+        return decl.memberBlock.members.filter { member in
+            guard let variableDecl = member.decl.as(VariableDeclSyntax.self) else {
+                return false
             }
             
-            return memberBlockItems.filter { member in
-                guard let variableDecl = member.decl.as(VariableDeclSyntax.self) else {
-                    return false
-                }
-                
-                return variableDecl.attributes.contains { attribute in
-                    attribute.as(AttributeSyntax.self)?
-                        .attributeName.as(IdentifierTypeSyntax.self)?
-                        .name.text == Constants.mockBuilderProperyIdentifier.rawValue
-                }
-            }
-        }()
+            return variableDecl.attributes.contains(where: isMockBuilderPropertyAttribute)
+        }
+    }
+    
+    private static func isMockBuilderPropertyAttribute(_ attribute: AttributeListSyntax.Element) -> Bool {
+        attribute.as(AttributeSyntax.self)?
+            .attributeName.as(IdentifierTypeSyntax.self)?
+            .name.text == Constants.mockBuilderProperyIdentifier.rawValue
     }
     
     private static func configureProperties(
         storedPropertyMembers: [VariableDeclSyntax],
         with filteredPropertiesWithMockBuilderMacroIdentifier: [MemberBlockItemSyntax]
-    ) -> [ParameterItem?] {
+    ) -> [ParameterItem] {
         return storedPropertyMembers.compactMap { storedProperty in
             guard let propertyName = storedProperty.variableName,
                   let propertyType = storedProperty.variableType else {
@@ -153,11 +130,8 @@ extension MockBuilderMacro {
                         $0.decl.as(VariableDeclSyntax.self)?.variableName == item.firstName.text
                     })
                     
-                    let attribute = memberBlockItem?.decl.as(VariableDeclSyntax.self)?.attributes.first(where: {
-                        $0.as(AttributeSyntax.self)?
-                            .attributeName.as(IdentifierTypeSyntax.self)?
-                            .name.text == Constants.mockBuilderProperyIdentifier.rawValue
-                    })
+                    let attribute = memberBlockItem?.decl.as(VariableDeclSyntax.self)?.attributes
+                        .first(where: isMockBuilderPropertyAttribute)
                     
                     let initialValue  = attribute?.as(AttributeSyntax.self)?.arguments?
                         .as(LabeledExprListSyntax.self)?.first?
@@ -170,22 +144,23 @@ extension MockBuilderMacro {
         }
     }
     
-    private static func generateSingleMockItemData(
-        parameters: [ParameterItem]
-    ) -> ExprSyntax {
-        let parameterList = getParameterListForMockElement(parameters: parameters)
-        
-        let singleItem = FunctionCallExprSyntax(
+    // `.init(...)` with a freshly generated value for each parameter
+    private static func generateInitCall(parameters: [ParameterItem]) -> FunctionCallExprSyntax {
+        FunctionCallExprSyntax(
             calledExpression: MemberAccessExprSyntax(
                 period: .periodToken(),
                 name: .keyword(.`init`)
             ),
             leftParen: .leftParenToken(),
-            arguments: parameterList,
+            arguments: getParameterListForMockElement(parameters: parameters),
             rightParen: .rightParenToken()
         )
-        
-        return ExprSyntax(singleItem)
+    }
+    
+    private static func generateSingleMockItemData(
+        parameters: [ParameterItem]
+    ) -> ExprSyntax {
+        ExprSyntax(generateInitCall(parameters: parameters))
     }
     
     private static func generateMockArrayData(
@@ -199,15 +174,7 @@ extension MockBuilderMacro {
                 .append(
                     ArrayElementSyntax(
                         leadingTrivia: .newline,
-                        expression: FunctionCallExprSyntax(
-                            calledExpression: MemberAccessExprSyntax(
-                                period: .periodToken(),
-                                name: .keyword(.`init`)
-                            ),
-                            leftParen: .leftParenToken(),
-                            arguments: getParameterListForMockElement(parameters: parameters),
-                            rightParen: .rightParenToken()
-                        ),
+                        expression: generateInitCall(parameters: parameters),
                         trailingComma: .commaToken()
                     )
                 )

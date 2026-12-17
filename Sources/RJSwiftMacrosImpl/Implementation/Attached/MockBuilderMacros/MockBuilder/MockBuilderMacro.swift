@@ -6,7 +6,6 @@
 //
 
 import SwiftSyntax
-import SwiftCompilerPlugin
 import SwiftSyntaxBuilder
 import SwiftSyntaxMacros
 import SwiftDiagnostics
@@ -32,7 +31,7 @@ public struct MockBuilderMacro: MemberMacro {
         }
                 
         if let enumDecl = declaration.as(EnumDeclSyntax.self) {
-            return MockBuilderMacroForEnum(
+            return expansionForEnum(
                 enumDecl: enumDecl,
                 identifierToken: enumDecl.name,
                 numberOfItems: numberOfItems,
@@ -41,29 +40,26 @@ public struct MockBuilderMacro: MemberMacro {
         }
         
         if let structDecl = declaration.as(StructDeclSyntax.self) {
-            return MockBuilderMacroForClassActorOrSturct(
+            return expansionForStructClassOrActor(
                 decl: structDecl,
                 identifierToken: structDecl.name,
-                numberOfItems: numberOfItems,
-                context: context
+                numberOfItems: numberOfItems
             )
         }
         
         if let classDecl = declaration.as(ClassDeclSyntax.self) {
-            return MockBuilderMacroForClassActorOrSturct(
+            return expansionForStructClassOrActor(
                 decl: classDecl,
                 identifierToken: classDecl.name,
-                numberOfItems: numberOfItems,
-                context: context
+                numberOfItems: numberOfItems
             )
         }
         
         if let actorDecl = declaration.as(ActorDeclSyntax.self) {
-            return MockBuilderMacroForClassActorOrSturct(
+            return expansionForStructClassOrActor(
                 decl: actorDecl,
                 identifierToken: actorDecl.name,
-                numberOfItems: numberOfItems,
-                context: context
+                numberOfItems: numberOfItems
             )
         }
         
@@ -199,7 +195,7 @@ extension MockBuilderMacro {
         if let prefixExpression = argumentTuple
             .expression
             .as(PrefixOperatorExprSyntax.self) {
-            return negativeNumberOfItems(expression: prefixExpression)
+            return numberOfItems(fromPrefixExpression: prefixExpression)
         } else if let integerExpression = argumentTuple
                 .expression
                 .as(IntegerLiteralExprSyntax.self),
@@ -207,10 +203,11 @@ extension MockBuilderMacro {
             return numberOfItems
         }
         
-        return 0 // Will throw .argumentNotGreaterThanZero in Xcode
+        return 0 // Not an integer literal. Reported as `.argumentNotGreaterThanZero`.
     }
     
-    private static func negativeNumberOfItems(expression: PrefixOperatorExprSyntax) -> Int {
+    // Handles a signed literal such as `-3` (or `+3`).
+    private static func numberOfItems(fromPrefixExpression expression: PrefixOperatorExprSyntax) -> Int {
         let prefixOperator = expression.operator.text
         
         guard let integerExpression = expression
@@ -218,7 +215,7 @@ extension MockBuilderMacro {
                 .as(IntegerLiteralExprSyntax.self),
             let numberOfItems = Int(prefixOperator + integerExpression.literal.text)
         else {
-            return 0 // Will throw .argumentNotGreaterThanZero in Xcode
+            return 0 // Not an integer literal. Reported as `.argumentNotGreaterThanZero`.
         }
         
         return numberOfItems

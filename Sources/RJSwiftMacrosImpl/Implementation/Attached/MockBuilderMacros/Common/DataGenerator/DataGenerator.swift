@@ -12,7 +12,7 @@ import SwiftSyntaxBuilder
 
 fileprivate typealias Provider = MockDataProvider
 
-// MARK: ❗⚠️❗if type isn't supported from MockBuilderItem macro add it to `notSupportedTypesFromMockBuilderProperty`.❗⚠️❗
+// MARK: ❗⚠️❗if type isn't supported from MockBuilderProperty macro add it to `notSupportedTypesFromMockBuilderProperty`.❗⚠️❗
 public enum MockBuilderSupportedType: Equatable {  
     // Fundamental data types
     case int(ExprSyntax? = nil)

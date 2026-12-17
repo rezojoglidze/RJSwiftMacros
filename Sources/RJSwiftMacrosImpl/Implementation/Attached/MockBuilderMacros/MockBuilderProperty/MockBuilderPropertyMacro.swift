@@ -1,5 +1,5 @@
 //
-//  MockBuilderItemMacro.swift
+//  MockBuilderPropertyMacro.swift
 //
 //
 //  Created by Rezo Joglidze on 03.08.24.
@@ -8,7 +8,7 @@
 import SwiftSyntax
 import SwiftSyntaxMacros
 
-// MARK: - Mock Builder Item Macro
+// MARK: - Mock Builder Property Macro
 public struct MockBuilderPropertyMacro: PeerMacro {
     // MARK: Methods
     public static func expansion(
@@ -24,7 +24,6 @@ public struct MockBuilderPropertyMacro: PeerMacro {
         
         checkIfInitialValueIsNil(
             of: node,
-            declaration: declaration,
             context: context
         )
         
@@ -33,12 +32,13 @@ public struct MockBuilderPropertyMacro: PeerMacro {
     
     private static func checkIfInitialValueIsNil(
         of node: SwiftSyntax.AttributeSyntax,
-        declaration: some SwiftSyntax.DeclSyntaxProtocol,
         context: some SwiftSyntaxMacros.MacroExpansionContext
     ) {
-        if let _ = node.arguments?.as(LabeledExprListSyntax.self)?.first(where: {
+        let hasNilArgument = node.arguments?.as(LabeledExprListSyntax.self)?.contains {
             $0.expression.is(NilLiteralExprSyntax.self)
-        }) {
+        } == true
+        
+        if hasNilArgument {
             MockBuilderDiagnostic.report(
                 diagnostic: .mockBuilderPropertyNotSupoortsNil,
                 node: Syntax(node),
@@ -53,18 +53,9 @@ public struct MockBuilderPropertyMacro: PeerMacro {
     ) {
         guard let variableDecl = declaration.as(VariableDeclSyntax.self) else { return }
         
-        var mockSupportedTypeString: String {
-            if let variableType = variableDecl.variableType?.as(IdentifierTypeSyntax.self)?.name.text {
-                return variableType
-            } else if let wrappedType = variableDecl.variableType?.as(OptionalTypeSyntax.self)?.wrappedType,
-                      let variableTypeString = wrappedType.as(IdentifierTypeSyntax.self)?.name.text {
-                
-                return  variableTypeString
-            }
-            
-            return .empty
-        }
-                
+        let mockSupportedTypeString = variableDecl.nonOptionalVariableType?
+            .as(IdentifierTypeSyntax.self)?.name.text ?? .empty
+        
         if let mockSupportedType = MockBuilderSupportedType(rawValue: mockSupportedTypeString),
            MockBuilderSupportedType.notSupportedFromMockBuilderPropertyMacro(type: mockSupportedType) {
             MockBuilderDiagnostic.report(

@@ -21,27 +21,25 @@ public struct CodingKeysMacro: MemberMacro {
     ) throws -> [DeclSyntax] {
         let cases: [String] = try declaration.memberBlock.members.compactMap { member in
             guard let variableDecl = member.decl.as(VariableDeclSyntax.self),
-                  variableTypeIsSuitable(with: variableDecl),
-                  let property = variableDecl.bindings.first?.pattern.as(IdentifierPatternSyntax.self)?.identifier.text else { return nil }
+                  hasSupportedType(variableDecl),
+                  let property = variableDecl.variableName else { return nil }
             
+            // An explicit `@CodingKeyProperty` takes precedence over every other rule below.
             if let element = attributesElement(withIdentifier: Constants.codingKeyPropertyIdentifier.rawValue, in: variableDecl.attributes) {
                 guard let customKeyName = customKey(in: element) else {
                     let diagnostic = Diagnostic(node: Syntax(node), message: CodingKeysDiagnostic())
                     throw DiagnosticsError(diagnostics: [diagnostic])
                 }
                 return "case \(property) = \(customKeyName)"
-            } else if needToSkipCodingKeyCase(variableDecl: variableDecl) == false {
-                return nil
-            } else {
-                let raw = property.dropBackticks()
-                let snakeCase = raw.snakeCased()
-                
-                switch getCodingKeyType(from: node) {
-                case .camelCase:
-                    return "case \(property)"
-                case .snakeCase:
-                    return "case \(property) = \"\(snakeCase)\""
-                }
+            }
+            
+            guard isIncludedInCodingKeys(variableDecl) else { return nil }
+            
+            switch getCodingKeyType(from: node) {
+            case .camelCase:
+                return "case \(property)"
+            case .snakeCase:
+                return "case \(property) = \"\(property.dropBackticks().snakeCased())\""
             }
         }
         guard !cases.isEmpty else { return [] }
@@ -54,32 +52,17 @@ enum CodingKeys: String, CodingKey {
         return [casesDecl]
     }
     
-   private static func variableTypeIsSuitable(with variableDecl: VariableDeclSyntax) -> Bool {
-        var variableType: TypeSyntax? {
-            if let decl = variableDecl.variableType?.as(OptionalTypeSyntax.self)?.wrappedType {
-                return decl
-            } else {
-                return variableDecl.variableType
-            }
-        }
-        
-        
-        if variableType?.as(IdentifierTypeSyntax.self) != nil ||
-            variableType?.as(ArrayTypeSyntax.self) != nil {
-            return true
-        }
-
-        return false
+    /// Only simple (`Int`, `String`, ...) and array types, optional or not, get a coding key.
+    private static func hasSupportedType(_ variableDecl: VariableDeclSyntax) -> Bool {
+        let type = variableDecl.nonOptionalVariableType
+        return type?.is(IdentifierTypeSyntax.self) == true || type?.is(ArrayTypeSyntax.self) == true
     }
     
-    private static func needToSkipCodingKeyCase(variableDecl: VariableDeclSyntax) -> Bool {
-        if attributesElement(withIdentifier: Constants.codingKeyIgnoredIdentifier.rawValue, in: variableDecl.attributes) != nil ||
-           variableDecl.isStatic ||
-           !variableDecl.isStoredProperty {
-            return false
-        }
-        
-        return true
+    /// Static, computed and `@CodingKeyIgnored` properties are excluded.
+    private static func isIncludedInCodingKeys(_ variableDecl: VariableDeclSyntax) -> Bool {
+        attributesElement(withIdentifier: Constants.codingKeyIgnoredIdentifier.rawValue, in: variableDecl.attributes) == nil &&
+        !variableDecl.isStatic &&
+        variableDecl.isStoredProperty
     }
     
     private static func getCodingKeyType(from node: SwiftSyntax.AttributeSyntax) -> CodingKeyType {

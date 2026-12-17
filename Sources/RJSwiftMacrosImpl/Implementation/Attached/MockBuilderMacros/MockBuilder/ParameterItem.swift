@@ -11,17 +11,7 @@ import SwiftSyntax
 struct ParameterItem {
     let identifierName: String?
     let identifierType: TypeSyntax
-    var initialValue: ExprSyntax?
-    
-    init(
-        identifierName: String?,
-        identifierType: TypeSyntax,
-        initialValue: ExprSyntax?
-    ) {
-        self.identifierName = identifierName
-        self.identifierType = identifierType
-        self.initialValue = initialValue
-    }
+    let initialValue: ExprSyntax?
     
     var hasName: Bool {
         identifierName != nil
